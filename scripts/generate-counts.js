@@ -65,7 +65,7 @@ const DOCUMENTED_EXCLUSIONS = {
   'lk-tram-lk':     ['overhead', 'area'], // phase2-data-layer.md: "421 overhead + area excluded"
   'lk-sewage':      ['manhole'],          // phase2-data-layer.md: manhole points excluded
   'lk-electricity': ['area'],             // phase2-data-layer.md: "area (trasse footprints) excluded"
-  'lk-telecom':     ['overhead'],         // phase2-data-layer.md: "overhead excluded"
+  'lk-telecom':     ['overhead', 'area'], // phase2-data-layer.md: "overhead excluded"; area footprints excluded 2026-11-29
 };
 
 function readJson(p) {

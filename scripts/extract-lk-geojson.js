@@ -42,8 +42,28 @@ const LV95_DEF =
 proj4.defs('EPSG:2056', LV95_DEF);
 const toWGS84 = proj4('EPSG:2056', 'WGS84');
 
+// Output coordinates are rounded to 6 decimal places (~0.1m at Zürich's
+// latitude) — proj4 returns ~15, i.e. nanometre precision, which only inflates
+// the served files. Dedup keys are computed from the raw LV95 values, so this
+// rounding never affects duplicate detection.
+const COORD_DP = 6;
+const COORD_SCALE = 10 ** COORD_DP;
+function roundCoord(v) {
+  return Math.round(v * COORD_SCALE) / COORD_SCALE;
+}
+
 function lv95ToWgs84(x, y) {
-  return toWGS84.forward([x, y]); // returns [lon, lat]
+  const [lon, lat] = toWGS84.forward([x, y]);
+  return [roundCoord(lon), roundCoord(lat)];
+}
+
+function roundGeometry(geom) {
+  if (!geom || !geom.coordinates) return;
+  if (geom.type === 'Point') {
+    geom.coordinates = geom.coordinates.map(roundCoord);
+  } else if (geom.type === 'LineString') {
+    geom.coordinates = geom.coordinates.map(c => c.map(roundCoord));
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -78,12 +98,12 @@ const LAYER_RULES = [
   { match: l => /^LKZ151V.*MLU/.test(l),           file: 'lk-tram-lk',     infraType: 'tram',        geomType: 'trasse'    },
   { match: l => /^LKZ154V-MSU/.test(l),            file: 'lk-tram-lk',     infraType: 'tram',        geomType: 'node'      },
   { match: l => /^LKZ150V-MSU/.test(l),            file: 'lk-tram-lk',     infraType: 'tram',        geomType: 'node'      },
-  { match: l => /^LKZ150V-MFU/.test(l),            file: 'lk-tram-lk',     infraType: 'tram',        geomType: 'area'      },
+  { match: l => /^LKZ150V-MFU/.test(l),            file: 'lk-tram-lk',     infraType: 'tram',        geomType: 'area',     exclude: true  }, // footprints — never read by parseTramLk()
 
   // --- SIA405_LKMap_2015_LV95.dxf — telecom (Swisscom) ---
   { match: l => /^LKZ161SU/.test(l),               file: 'lk-telecom',     infraType: 'telecom',     geomType: 'cable'     },
   { match: l => /^LKZ161SO/.test(l),               file: 'lk-telecom',     infraType: 'telecom',     geomType: 'overhead', exclude: true  },
-  { match: l => /^LKZ163S-MFU/.test(l),            file: 'lk-telecom',     infraType: 'telecom',     geomType: 'area'      },
+  { match: l => /^LKZ163S-MFU/.test(l),            file: 'lk-telecom',     infraType: 'telecom',     geomType: 'area',     exclude: true  }, // footprints — never read by ProximityEngine
   { match: l => /^LKZ160S-MSU/.test(l),            file: 'lk-telecom',     infraType: 'telecom',     geomType: 'node'      },
 
   // --- SIA405_LKMap_2015_LV95.dxf — telecom (UPC) ---
@@ -441,7 +461,17 @@ function main() {
         fc = null;
       }
       if (fc && fc.features) {
+        let dropped = 0;
         for (const feature of fc.features) {
+          // Drop existing features whose layer is now excluded (e.g. the
+          // tram/telecom area footprints), and normalise coordinate precision,
+          // so rule changes apply to already-extracted data, not just new tiles.
+          const layer = feature.properties && feature.properties.layer;
+          if (layer && LAYER_RULES.some(r => r.match(layer)) && !routeLayer(layer)) {
+            dropped++;
+            continue;
+          }
+          roundGeometry(feature.geometry);
           if (feature.properties && feature.properties._dedupKey) {
             dedupSet.add(feature.properties._dedupKey);
             Object.assign(feature.properties, deriveSemanticProps(
@@ -450,7 +480,8 @@ function main() {
           }
           existingFeatures.push(feature);
         }
-        console.log(`  Loaded ${existingFeatures.length} existing features from ${name}.geojson`);
+        console.log(`  Loaded ${existingFeatures.length} existing features from ${name}.geojson` +
+          (dropped ? ` (dropped ${dropped} now-excluded)` : ''));
       }
     }
 

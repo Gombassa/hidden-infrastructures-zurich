@@ -356,33 +356,35 @@ sharedReverbBus → Convolver (1.8s IR) → sharedReverbOut (density-driven wet)
 
 # Data Layer
 
-Extraction pipeline: `scripts/extract-lk-geojson.js` processes GeoShop DXF tile orders tracked in `data/processed/.processed-orders.json`; new tile ingestion is automated via `scripts/import-new-tiles.js`. Both scripts call `scripts/generate-counts.js` at the end of their run, which rewrites the counts below directly from `public/lk-*.geojson` — see `CLAUDE.md`'s standing instruction.
+Extraction pipeline: `scripts/extract-lk-geojson.js` processes GeoShop DXF tile orders tracked in `data/processed/.processed-orders.json`; new tile ingestion is automated via `scripts/import-new-tiles.js`. Both scripts call `scripts/generate-counts.js` at the end of their run, which rewrites the counts below directly from the served per-Kreis parts — see `CLAUDE.md`'s standing instruction.
 
-| File | Content | ProximityEngine radius |
+**Served layout — per Kreis (2026-12).** A single citywide file per layer outgrew Cloud Run's 32 MiB uncompressed response limit (telecom reached 30.4 MB, growing ~0.2 MB per GeoShop order), so each layer is served as one file per Stadtkreis: `public/lk/<layer>/kreis-<n>.geojson` (n = 1–12) plus `outside.geojson` for the few features beyond all 12 polygons, indexed by `public/lk/manifest.json` (per part: file, feature count, bytes, bbox, content hash). Split by Kreis rather than by geomType, to line up with the Districts 2–6 expansion. Each feature goes whole into the Kreis containing its representative point (the Point, or a LineString's middle vertex `coords[floor(n/2)]`); boundaries come from Stadt Zürich OGD Stadtkreise (`data/processed/stadtkreise.geojson`, CC0). Every feature carries `properties._seq`, its position in the layer's append-only order, and both readers — `src/lk-data.js` (browser: `ProximityEngine`, `infrastructure-map.html`, the instrument pages) and `scripts/lib/lk-store.js` (Node: extractor, counts, walk graph) — merge all parts and sort by it, so every consumer sees exactly what the old single files held, in the same order. All parts are loaded at startup; loading only nearby Kreise is possible later from the manifest's per-part bboxes but would need cross-border and sewage-junction handling. `scripts/verify-lk-split.js` checks parity against a revision that still had the single files.
+
+| Layer | Content | ProximityEngine radius |
 |---|---|---|
-| `lk-water.geojson` | Pipes + fittings (WVZ, hydrants excluded) | 20m pipe / 20m fitting (was 50m/25m before 2026-10-10) |
-| `lk-sewage.geojson` | Pipes only (manholes, Nebenleitung excluded) | 20m pipe (was 80m) / 15m junction (unchanged) |
-| `lk-electricity.geojson` | Cables + nodes (area footprints excluded) | 20m nodes / 20m cables (was 40m/40m) |
-| `lk-tram-lk.geojson` | Trasse + nodes (overhead excluded — area is not, see counts/warnings below) | 50m feeders (tram-side `FEEDER_TRIGGER_RADIUS`, unchanged) / 5m drone (unchanged) — listener-side `FEEDER_LISTENER_RADIUS` (gates audio, not `triggered`) is 20m, was 50m before 2026-10-10 |
-| `lk-telecom.geojson` | Cables + nodes (overhead excluded — area is not, see counts/warnings below) | 20m nodes / 20m cables (was 25m/30m — the 25m value was itself only days old, from 2026-10-07) |
-| `lk-fernwaerme.geojson` | District heating pipes | 20m pipes (was 30m before 2026-10-10) |
+| `lk/water/` | Pipes + fittings (WVZ, hydrants excluded) | 20m pipe / 20m fitting (was 50m/25m before 2026-10-10) |
+| `lk/sewage/` | Pipes only (manholes, Nebenleitung excluded) | 20m pipe (was 80m) / 15m junction (unchanged) |
+| `lk/electricity/` | Cables + nodes (area footprints excluded) | 20m nodes / 20m cables (was 40m/40m) |
+| `lk/tram/` | Trasse + nodes (overhead excluded — area is not, see counts/warnings below) | 50m feeders (tram-side `FEEDER_TRIGGER_RADIUS`, unchanged) / 5m drone (unchanged) — listener-side `FEEDER_LISTENER_RADIUS` (gates audio, not `triggered`) is 20m, was 50m before 2026-10-10 |
+| `lk/telecom/` | Cables + nodes (overhead excluded — area is not, see counts/warnings below) | 20m nodes / 20m cables (was 25m/30m — the 25m value was itself only days old, from 2026-10-07) |
+| `lk/fernwaerme/` | District heating pipes | 20m pipes (was 30m before 2026-10-10) |
 
 All radii above are `ProximityEngine`'s trigger/annotation gates. Most (but not all) `src/instruments/*.js` classes carry an independent falloff-radius constant of their own — see `feeder-crackle.js`'s header comment for why that split exists — and those were tightened in the same 2026-10-10 pass to match (also 20m), with one exception: `sewage-rumble.js`'s continuous-bed radius is 5m, not 20m — confirmed intentional by Robin.
 
 Current per-file counts (plus `substations.geojson`, 71 features, loaded separately — see ProximityEngine Output Shape above):
 <!-- COUNTS:BEGIN -->
-| File | Total features | By geomType | Size |
-|---|---|---|---|
-| `lk-sewage.geojson` | 35,518 | pipe: 35,518 | 12.67 MB (12,671,087 B) |
-| `lk-electricity.geojson` | 68,624 | cable: 50,307, node: 18,317 | 24.93 MB (24,934,009 B) |
-| `lk-water.geojson` | 56,749 | pipe: 40,927, fitting: 15,822 | 18.96 MB (18,958,761 B) |
-| `lk-tram-lk.geojson` | 23,122 | trasse: 17,316, node: 5,806 | 7.69 MB (7,685,441 B) |
-| `lk-telecom.geojson` | 87,363 | cable: 71,770, node: 15,593 | 30.36 MB (30,363,402 B) |
-| `lk-fernwaerme.geojson` | 1,758 | pipe: 1,758 | 709.1 KB (709,078 B) |
+| Layer | Total features | By geomType | Size (all parts) | Parts | Largest part |
+|---|---|---|---|---|---|
+| `lk/sewage/` | 35,518 | pipe: 35,518 | 13.12 MB (13,122,162 B) | 12 | kreis-1.geojson, 3.09 MB (3,086,687 B) |
+| `lk/electricity/` | 68,624 | cable: 50,307, node: 18,317 | 25.82 MB (25,815,462 B) | 12 | kreis-1.geojson, 5.76 MB (5,761,862 B) |
+| `lk/water/` | 56,749 | pipe: 40,927, fitting: 15,822 | 19.69 MB (19,685,839 B) | 12 | kreis-3.geojson, 3.80 MB (3,798,147 B) |
+| `lk/tram/` | 23,122 | trasse: 17,316, node: 5,806 | 7.98 MB (7,975,368 B) | 12 | kreis-1.geojson, 2.42 MB (2,416,805 B) |
+| `lk/telecom/` | 87,363 | cable: 71,770, node: 15,593 | 31.49 MB (31,488,462 B) | 12 | kreis-3.geojson, 5.79 MB (5,793,926 B) |
+| `lk/fernwaerme/` | 1,758 | pipe: 1,758 | 729.5 KB (729,474 B) | 11 | kreis-4.geojson, 181.4 KB (181,379 B) |
 
-**190 GeoShop orders processed** (55297–58388) · **273,134 total features** across 6 files · **95.32 MB (95,321,778 B)** served.
+**190 GeoShop orders processed** (55297–58388) · **273,134 total features** across 6 layers · **98.82 MB (98,816,767 B)** served in 71 per-Kreis parts · largest part `lk/telecom/kreis-3.geojson` at 5.79 MB (5,793,926 B) (17% of the 32 MiB limit).
 
-*Generated by `scripts/generate-counts.js` from `data/processed/.processed-orders.json` and `public/lk-*.geojson` — do not hand-edit the content between the markers above and below.*
+*Generated by `scripts/generate-counts.js` from `data/processed/.processed-orders.json` and `public/lk/manifest.json` — do not hand-edit the content between the markers above and below.*
 <!-- COUNTS:END -->
 
 See `docs/phase2-data-layer.md` for the extraction pipeline and decision history — a frozen historical snapshot (see its banner), not a live figure; its counts are not kept current against the totals above.

@@ -292,7 +292,7 @@
 
     <p class="hint">
       Feeder identity here is <b>_dedupKey</b> (a per-point coordinate hash baked in at extraction time, in
-      <code>lk-tram-lk.geojson</code>) — not the <i>objectid</i> the manual field above used to imply, since tram nodes
+      the tram layer, <code>/lk/tram/</code>) — not the <i>objectid</i> the manual field above used to imply, since tram nodes
       don't carry that property. <b>_dedupKey</b> stays stable across GeoShop re-extraction (verified by re-extracting
       one order in isolation and diffing keys), unlike ProximityEngine's own feeder id (an array index). It is used
       only to match live position against the feeder set. Neither the key nor the timbre seed derived from it is ever
@@ -378,6 +378,7 @@
 import TramHissPool from '../src/instruments/tram-hiss-pool.js';
 import { hashId, paramsForKey } from '../src/instruments/tram-hiss-voice.js';
 import { feederKey } from '../src/instruments/tram-spatial.js';
+import { loadLayer } from '../src/lk-data.js';
 
 (() => {
   'use strict';
@@ -621,7 +622,8 @@ import { feederKey } from '../src/instruments/tram-spatial.js';
   }
 
   // ---------- GPS mode ----------
-  // Feeder set is fetched directly from lk-tram-lk.geojson rather than through
+  // Feeder set is loaded directly from the tram layer (src/lk-data.js loadLayer('tram'),
+  // all per-Kreis parts merged) rather than through
   // ProximityEngine — ProximityEngine.calculate() assigns feeder ids by array
   // index (tram-node-N), which is not stable across GeoShop re-extraction.
   // _dedupKey (a per-point coordinate hash, assigned once at extraction time
@@ -648,8 +650,7 @@ import { feederKey } from '../src/instruments/tram-spatial.js';
     if (gpsFeeders) return Promise.resolve(gpsFeeders);
     if (gpsFeedersLoading) return gpsFeedersLoading;
     $('gpsFeederSet').textContent = 'loading…';
-    gpsFeedersLoading = fetch('/lk-tram-lk.geojson')
-      .then(r => r.json())
+    gpsFeedersLoading = loadLayer('tram')
       .then(json => {
         gpsFeeders = json.features
           .filter(f => f.properties.geomType === 'node' && f.geometry.type === 'Point')

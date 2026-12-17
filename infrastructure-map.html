@@ -82,17 +82,22 @@
   <div id="status">Loading 6 layers…</div>
 
   <div class="buttons">
-    <button onclick="history.back()">← BACK</button>
+    <button id="back-btn">← BACK</button>
   </div>
 
-  <script>
+  <script type="module">
+    // Layers are served as per-Kreis parts; lk-data's loadLayer() fetches all of a
+    // layer's parts and returns them merged into one FeatureCollection
+    // (imported as fetchLayer: this page's own loadLayer() adds it to the map).
+    import { loadLayer as fetchLayer } from './src/lk-data.js';
+
     const LAYERS = [
-      { key: 'tram',        color: '#ff9f43', file: '/lk-tram-lk.geojson',    label: 'TRAM' },
-      { key: 'water',       color: '#4a90e2', file: '/lk-water.geojson',       label: 'WATER' },
-      { key: 'sewage',      color: '#a0855b', file: '/lk-sewage.geojson',      label: 'SEWAGE' },
-      { key: 'electricity', color: '#ffd43b', file: '/lk-electricity.geojson', label: 'ELECTRICITY' },
-      { key: 'telecom',     color: '#cc5de8', file: '/lk-telecom.geojson',     label: 'TELECOM' },
-      { key: 'fernwaerme',  color: '#ff6b35', file: '/lk-fernwaerme.geojson',  label: 'DISTRICT HEATING' },
+      { key: 'tram',        color: '#ff9f43', label: 'TRAM' },
+      { key: 'water',       color: '#4a90e2', label: 'WATER' },
+      { key: 'sewage',      color: '#a0855b', label: 'SEWAGE' },
+      { key: 'electricity', color: '#ffd43b', label: 'ELECTRICITY' },
+      { key: 'telecom',     color: '#cc5de8', label: 'TELECOM' },
+      { key: 'fernwaerme',  color: '#ff6b35', label: 'DISTRICT HEATING' },
     ];
 
     const map = L.map('map').setView([47.3740, 8.5400], 15);
@@ -115,9 +120,8 @@
     }
 
     async function loadLayer(layer) {
-      const res    = await fetch(layer.file);
-      const geojson = await res.json();
-      const count  = geojson.features.length;
+      const geojson = await fetchLayer(layer.key);
+      const count   = geojson.features.length;
 
       const leafletLayer = makeGeoJSONLayer(geojson, layer.color);
       leafletLayer.addTo(map);
@@ -140,6 +144,8 @@
       .catch(err => {
         statusEl.textContent = `Error loading layers: ${err.message}`;
       });
+
+    document.getElementById('back-btn').addEventListener('click', () => history.back());
 
     for (const layer of LAYERS) {
       const btn = document.getElementById(`toggle-${layer.key}`);

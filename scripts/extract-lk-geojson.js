@@ -9,11 +9,17 @@
  *   node extract-lk-geojson.js <tiles-dir> <output-dir>
  *
  * <tiles-dir> contains one subdirectory per tile delivery, each containing
- * the standard GeoShop DXF fileset.
+ * the standard GeoShop DXF fileset. <output-dir> is the served public/ dir.
  *
- * Incremental/append mode: if an output file already exists it is read on
- * startup and its features seed the dedup key Sets, so re-runs only add new
- * features rather than overwriting.
+ * Output is split per Kreis (Zürich district): <output-dir>/lk/<layer>/
+ * kreis-<n>.geojson plus <output-dir>/lk/manifest.json — see
+ * scripts/lib/lk-store.js for the layout, assignment rule and why.
+ *
+ * Incremental/append mode: the existing parts (or, on the first run after the
+ * split, the legacy <output-dir>/lk-*.geojson single files) are read on
+ * startup and their features seed the dedup key Sets, so re-runs only add new
+ * features rather than overwriting. New features get the next _seq, so the
+ * layer's canonical order stays append-only.
  *
  * Dependencies: proj4 (npm install proj4)
  */
@@ -22,6 +28,7 @@
 
 const fs   = require('fs');
 const path = require('path');
+const lkStore = require('./lib/lk-store.js');
 
 // ---------------------------------------------------------------------------
 // proj4 — LV95 (EPSG:2056) → WGS84
@@ -116,14 +123,9 @@ const LAYER_RULES = [
   { match: l => /^LKZ141EU/.test(l),               file: 'lk-fernwaerme',  infraType: 'fernwaerme',  geomType: 'pipe'      },
 ];
 
-const OUTPUT_FILES = [
-  'lk-sewage',
-  'lk-electricity',
-  'lk-water',
-  'lk-tram-lk',
-  'lk-telecom',
-  'lk-fernwaerme',
-];
+// Internal layer ids (the historical single-file names). Served as
+// lk/<key>/ — see LAYERS in scripts/lib/lk-store.js for the mapping.
+const OUTPUT_FILES = lkStore.LAYERS.map(l => l.source);
 
 function routeLayer(layerName) {
   for (const rule of LAYER_RULES) {
@@ -448,47 +450,44 @@ function main() {
   // Per-output-file state
   const state = {};
   for (const name of OUTPUT_FILES) {
-    const filePath = path.join(outputDir, `${name}.geojson`);
     const dedupSet = new Set();
     const existingFeatures = [];
+    let nextSeq = 0;
 
-    if (fs.existsSync(filePath)) {
-      let fc;
-      try {
-        fc = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-      } catch (e) {
-        console.warn(`Warning: could not parse existing ${name}.geojson — starting fresh`);
-        fc = null;
-      }
-      if (fc && fc.features) {
-        let dropped = 0;
-        for (const feature of fc.features) {
-          // Drop existing features whose layer is now excluded (e.g. the
-          // tram/telecom area footprints), and normalise coordinate precision,
-          // so rule changes apply to already-extracted data, not just new tiles.
-          const layer = feature.properties && feature.properties.layer;
-          if (layer && LAYER_RULES.some(r => r.match(layer)) && !routeLayer(layer)) {
-            dropped++;
-            continue;
-          }
-          roundGeometry(feature.geometry);
-          if (feature.properties && feature.properties._dedupKey) {
-            dedupSet.add(feature.properties._dedupKey);
-            Object.assign(feature.properties, deriveSemanticProps(
-              feature.properties.layer, feature.properties.infraType
-            ));
-          }
-          existingFeatures.push(feature);
+    // Throws on a corrupt part rather than "starting fresh" as the single-file
+    // version did: with append-only _seq ordering, silently dropping a part
+    // would lose its features from the next write.
+    const loaded = lkStore.readLayer(outputDir, name);
+    if (loaded) {
+      let dropped = 0;
+      for (const feature of loaded) {
+        nextSeq = Math.max(nextSeq, feature.properties._seq + 1);
+        // Drop existing features whose layer is now excluded (e.g. the
+        // tram/telecom area footprints), and normalise coordinate precision,
+        // so rule changes apply to already-extracted data, not just new tiles.
+        const layer = feature.properties && feature.properties.layer;
+        if (layer && LAYER_RULES.some(r => r.match(layer)) && !routeLayer(layer)) {
+          dropped++;
+          continue;
         }
-        console.log(`  Loaded ${existingFeatures.length} existing features from ${name}.geojson` +
-          (dropped ? ` (dropped ${dropped} now-excluded)` : ''));
+        roundGeometry(feature.geometry);
+        if (feature.properties && feature.properties._dedupKey) {
+          dedupSet.add(feature.properties._dedupKey);
+          Object.assign(feature.properties, deriveSemanticProps(
+            feature.properties.layer, feature.properties.infraType
+          ));
+        }
+        existingFeatures.push(feature);
       }
+      console.log(`  Loaded ${existingFeatures.length} existing features for ${name}` +
+        (dropped ? ` (dropped ${dropped} now-excluded)` : ''));
     }
 
     state[name] = {
       features: existingFeatures,
       dedupSet,
       existingCount: existingFeatures.length,
+      nextSeq,
       rawAdded: 0,
       newAdded: 0,
       bbox: [Infinity, Infinity, -Infinity, -Infinity],
@@ -553,6 +552,7 @@ function main() {
               source:    sourceLabel,
               _dedupKey: key,
               ...deriveSemanticProps(entity.layer, rule.infraType),
+              _seq:      s.nextSeq++,
             },
           });
           s.newAdded++;
@@ -576,6 +576,7 @@ function main() {
               source:    sourceLabel,
               _dedupKey: key,
               ...deriveSemanticProps(entity.layer, rule.infraType),
+              _seq:      s.nextSeq++,
             },
           });
           s.newAdded++;
@@ -588,15 +589,14 @@ function main() {
   }
 
   // Write output files
-  console.log('\nWriting output files…');
-  for (const name of OUTPUT_FILES) {
-    const s = state[name];
-    const fc = {
-      type: 'FeatureCollection',
-      features: s.features,
-    };
-    const outPath = path.join(outputDir, `${name}.geojson`);
-    fs.writeFileSync(outPath, JSON.stringify(fc), 'utf8');
+  console.log('\nWriting per-Kreis output files…');
+  const featuresBySource = {};
+  for (const name of OUTPUT_FILES) featuresBySource[name] = state[name].features;
+  const manifest = lkStore.writeLayers(outputDir, featuresBySource);
+  for (const [key, entry] of Object.entries(manifest.layers)) {
+    const largest = entry.parts.reduce((a, p) => (p.bytes > a.bytes ? p : a));
+    console.log(`  lk/${key}/: ${entry.parts.length} parts, largest ${largest.file} ` +
+      `(${(largest.bytes / 1e6).toFixed(2)} MB)`);
   }
 
   // Per-run summary
@@ -618,7 +618,7 @@ function main() {
   for (const name of OUTPUT_FILES) {
     const s = state[name];
     const row = [
-      `${name}.geojson`.padEnd(COL[0]),
+      `${name}`.padEnd(COL[0]),
       tilesProcessed.toString().padStart(COL[1]),
       s.rawAdded.toString().padStart(COL[2]),
       s.features.length.toString().padStart(COL[3]),

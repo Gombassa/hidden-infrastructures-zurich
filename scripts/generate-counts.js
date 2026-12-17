@@ -5,7 +5,8 @@
  * Regenerates the per-file feature/size counts embedded between
  * <!-- COUNTS:BEGIN --> / <!-- COUNTS:END --> marker comments in the docs
  * listed in TARGET_DOCS, computed directly from data/processed/.processed-
- * orders.json and public/lk-*.geojson. Run standalone (`node scripts/
+ * orders.json and the per-Kreis parts under public/lk/ (via lk/manifest.json —
+ * see scripts/lib/lk-store.js). Run standalone (`node scripts/
  * generate-counts.js`) or via the calls at the end of import-new-tiles.js
  * and extract-lk-geojson.js, so counts regenerate whenever the data changes
  * instead of drifting between manual updates.
@@ -22,13 +23,18 @@
  * go stale on the next GeoShop ingestion, so this surfaces it at generation
  * time instead of leaving it for someone to notice months later.
  *
- * No thresholds, no size budget: this script reports what is there.
+ * One threshold: any served part over PART_SIZE_WARN (24 MiB, 75% of Cloud
+ * Run's 32 MiB uncompressed response limit) prints a warning. Added with the
+ * per-Kreis split (2026-12) so the next "a file is nearly too big" moment is
+ * caught at extraction time — fix it by refining the split, not by raising
+ * the threshold. Otherwise this script only reports what is there.
  */
 
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
+const lkStore = require('./lib/lk-store.js');
 
 const ROOT = path.join(__dirname, '..');
 const MANIFEST_PATH = path.join(ROOT, 'data/processed/.processed-orders.json');
@@ -37,11 +43,9 @@ const PUBLIC_DIR = path.join(ROOT, 'public');
 const COUNTS_BEGIN = '<!-- COUNTS:BEGIN -->';
 const COUNTS_END = '<!-- COUNTS:END -->';
 
-// Must match OUTPUT_FILES in scripts/extract-lk-geojson.js — duplicated
-// rather than required from there, since that script runs its extraction
-// unconditionally on require and the two scripts have no other reason to
-// share a module boundary. Update both lists together if a layer is added.
-const OUTPUT_FILES = ['lk-sewage', 'lk-electricity', 'lk-water', 'lk-tram-lk', 'lk-telecom', 'lk-fernwaerme'];
+// Internal layer ids, shared with scripts/extract-lk-geojson.js through
+// scripts/lib/lk-store.js — add a layer there, not here.
+const OUTPUT_FILES = lkStore.LAYERS.map(l => l.source);
 
 // Docs whose COUNTS:BEGIN/END block gets rewritten. docs/phase2-data-layer.md
 // deliberately excluded — it's an intentionally frozen historical snapshot
@@ -72,16 +76,38 @@ function readJson(p) {
   return JSON.parse(fs.readFileSync(p, 'utf8'));
 }
 
+// One layer, summed across its per-Kreis parts. `size` is the total bytes
+// served for the layer; `largest` is the biggest single part, which is the
+// figure that matters for Cloud Run's per-response limit.
 function analyzeFile(name) {
-  const filePath = path.join(PUBLIC_DIR, `${name}.geojson`);
-  const size = fs.statSync(filePath).size;
-  const geojson = readJson(filePath);
+  const key = lkStore.KEY_BY_SOURCE[name];
+  const features = lkStore.readLayer(PUBLIC_DIR, name);
+  const parts = lkStore.layerParts(PUBLIC_DIR, name);
+  if (!features || !parts) throw new Error(`no per-Kreis parts found for ${name} — run the extractor first`);
   const byGeomType = {};
-  for (const f of geojson.features) {
+  for (const f of features) {
     const gt = (f.properties && f.properties.geomType) || 'unknown';
     byGeomType[gt] = (byGeomType[gt] || 0) + 1;
   }
-  return { name, size, total: geojson.features.length, byGeomType };
+  const size = parts.reduce((a, p) => a + p.bytes, 0);
+  const largest = parts.reduce((a, p) => (p.bytes > a.bytes ? p : a));
+  return { name, key, size, total: features.length, byGeomType, parts: parts.length, largest };
+}
+
+// Any served part at or above PART_SIZE_WARN.
+function checkPartSizes(analyses) {
+  const warnings = [];
+  for (const a of analyses) {
+    for (const p of lkStore.layerParts(PUBLIC_DIR, a.name)) {
+      if (p.bytes >= lkStore.PART_SIZE_WARN) {
+        warnings.push(
+          `public/lk/${p.file}: ${fmtBytes(p.bytes)} — ${(100 * p.bytes / lkStore.PART_SIZE_LIMIT).toFixed(0)}% ` +
+          `of Cloud Run's 32 MiB uncompressed limit (warning threshold 24 MiB)`
+        );
+      }
+    }
+  }
+  return warnings;
 }
 
 function orderRange(orders) {
@@ -101,7 +127,7 @@ function checkDocumentedExclusions(analyses) {
     for (const gt of claimed) {
       if (a.byGeomType[gt]) {
         warnings.push(
-          `${a.name}.geojson: docs/phase2-data-layer.md says geomType="${gt}" is excluded, ` +
+          `lk/${a.key}: docs/phase2-data-layer.md says geomType="${gt}" is excluded, ` +
           `but ${a.byGeomType[gt].toLocaleString('en-US')} feature(s) with that geomType are present`
         );
       }
@@ -123,28 +149,37 @@ function fmtBytes(n) {
 function buildMarkdown(analyses, orders) {
   const { min, max } = orderRange(orders);
   const lines = [];
-  lines.push('| File | Total features | By geomType | Size |');
-  lines.push('|---|---|---|---|');
+  lines.push('| Layer | Total features | By geomType | Size (all parts) | Parts | Largest part |');
+  lines.push('|---|---|---|---|---|---|');
   let totalFeatures = 0;
   let totalBytes = 0;
+  let totalParts = 0;
+  let largest = null;
   for (const a of analyses) {
     const breakdown = Object.entries(a.byGeomType)
       .sort((x, y) => y[1] - x[1])
       .map(([gt, n]) => `${gt}: ${fmt(n)}`)
       .join(', ');
-    lines.push(`| \`${a.name}.geojson\` | ${fmt(a.total)} | ${breakdown} | ${fmtBytes(a.size)} |`);
+    lines.push(
+      `| \`lk/${a.key}/\` | ${fmt(a.total)} | ${breakdown} | ${fmtBytes(a.size)} | ${a.parts} | ` +
+      `${a.largest.file.split('/')[1]}, ${fmtBytes(a.largest.bytes)} |`
+    );
     totalFeatures += a.total;
     totalBytes += a.size;
+    totalParts += a.parts;
+    if (!largest || a.largest.bytes > largest.bytes) largest = a.largest;
   }
   lines.push('');
   lines.push(
     `**${orders.length} GeoShop orders processed** (${min}–${max}) · ` +
-    `**${fmt(totalFeatures)} total features** across ${analyses.length} files · ` +
-    `**${fmtBytes(totalBytes)}** served.`
+    `**${fmt(totalFeatures)} total features** across ${analyses.length} layers · ` +
+    `**${fmtBytes(totalBytes)}** served in ${totalParts} per-Kreis parts · ` +
+    `largest part \`lk/${largest.file}\` at ${fmtBytes(largest.bytes)} ` +
+    `(${(100 * largest.bytes / lkStore.PART_SIZE_LIMIT).toFixed(0)}% of the 32 MiB limit).`
   );
   lines.push('');
   lines.push('*Generated by `scripts/generate-counts.js` from `data/processed/.processed-orders.json` ' +
-    'and `public/lk-*.geojson` — do not hand-edit the content between the markers above and below.*');
+    'and `public/lk/manifest.json` — do not hand-edit the content between the markers above and below.*');
   return lines.join('\n');
 }
 
@@ -225,8 +260,17 @@ function run() {
   const analyses = OUTPUT_FILES.map(analyzeFile);
   const markdown = buildMarkdown(analyses, orders);
   const warnings = checkDocumentedExclusions(analyses);
+  const sizeWarnings = checkPartSizes(analyses);
 
   console.log(markdown);
+  console.log('');
+
+  if (sizeWarnings.length) {
+    console.log('WARNINGS — served part(s) nearing the Cloud Run response limit:');
+    for (const w of sizeWarnings) console.log('  ' + w);
+  } else {
+    console.log('No served part is over the 24 MiB warning threshold.');
+  }
   console.log('');
 
   if (warnings.length) {
@@ -253,7 +297,7 @@ function run() {
     console.log('No order/feature-total-shaped figures found outside the counts block.');
   }
 
-  return { analyses, warnings, staleFigureWarnings };
+  return { analyses, warnings, sizeWarnings, staleFigureWarnings };
 }
 
 if (require.main === module) {
@@ -261,6 +305,6 @@ if (require.main === module) {
 }
 
 module.exports = {
-  run, analyzeFile, checkDocumentedExclusions, checkStaleFiguresOutsideMarkers,
+  run, analyzeFile, checkDocumentedExclusions, checkPartSizes, checkStaleFiguresOutsideMarkers,
   buildMarkdown, OUTPUT_FILES, DOCUMENTED_EXCLUSIONS,
 };

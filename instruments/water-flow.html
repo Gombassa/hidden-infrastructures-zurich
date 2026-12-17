@@ -191,7 +191,7 @@
       Uses the same <b>RADIUS</b> field as the Proximity panel below — one radius, shared by both modes.
       Nearest distance, pipes in range, and pipes actually assigned a resonator slot (capped at 6) are the
       existing <b>NEAREST m / IN RANGE / ACTIVE RES</b> fields in the Readout panel — they read whichever pipe
-      source is active. Fetches <code>/lk-water.geojson</code> directly (not through ProximityEngine, which
+      source is active. Loads the water layer (<code>/lk/water/</code>, every per-Kreis part) directly (not through ProximityEngine, which
       parses pipes without carrying <code>diameterClass</code> or <code>_dedupKey</code> through — see the Pipes
       panel below for how <code>diameterClass</code> maps to the two-condition split used here) and computes
       nearest-point-on-segment distance locally, the same way <code>proximity-engine.js</code> does. No stealing
@@ -715,13 +715,14 @@
   tick();
 
   // ---------- GPS mode ----------
-  // Fetches lk-water.geojson directly rather than through ProximityEngine:
+  // Loads the water layer (src/lk-data.js, all per-Kreis parts merged)
+  // directly rather than through ProximityEngine:
   // ProximityEngine's water branch works fine without tram state, but its
   // parseLineFeatures() never carries diameterClass or _dedupKey through from
   // the raw properties — only {id, coords, midLat, midLng}, with id a
   // synthetic array-index string. Since this instrument's whole premise is
   // diameterClass-driven resonance, that's a dead end; fetching and parsing
-  // the file ourselves (as the hiss instrument does for lk-tram-lk.geojson)
+  // the layer ourselves (as the hiss instrument does for the tram layer)
   // is the only way to get diameterClass at all.
   let mode = 'manual';
   let gpsWaterFeatures = null;   // cached [{id, condition, coords}] — all real pipes, parsed once
@@ -740,8 +741,10 @@
     if (gpsWaterFeatures) return Promise.resolve(gpsWaterFeatures);
     if (gpsWaterLoading) return gpsWaterLoading;
     $('gpsPipeSet').textContent = 'loading…';
-    gpsWaterLoading = fetch('/lk-water.geojson')
-      .then(r => r.json())
+    // Per-Kreis parts, merged — dynamic import because this page's script
+    // is a classic (non-module) script.
+    gpsWaterLoading = import('../src/lk-data.js')
+      .then(m => m.loadLayer('water'))
       .then(json => {
         gpsWaterFeatures = json.features
           .filter(f => f.properties.geomType === 'pipe' && f.geometry.type === 'LineString')

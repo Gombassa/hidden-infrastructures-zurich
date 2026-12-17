@@ -5,14 +5,14 @@
  *
  * Builds a street-like walk graph for src/sim-walker.js (the simulated-walk
  * feature, index.html's "Simulate Walk" toggle) from the water-pipe LineStrings
- * in public/lk-water.geojson — water mains follow streets, so they're a cheap
+ * in the water layer (public/lk/water/, all per-Kreis parts) — water mains follow streets, so they're a cheap
  * stand-in for a real street-centreline dataset we don't have.
  *
  * Output: public/data/processed/walk-graph.json (committed — the browser does
  * not build this at runtime).
  *
  * MUST BE REGENERATED whenever a new GeoShop tile delivery changes
- * public/lk-water.geojson (this script is NOT hooked into import-new-tiles.js
+ * the water layer (this script is NOT hooked into import-new-tiles.js
  * or extract-lk-geojson.js — run it by hand after extracting new water tiles).
  *
  * Pipeline: load pipe LineStrings -> clip to BBOX -> snap vertices to a ~1m
@@ -24,8 +24,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const lkStore = require('./lib/lk-store.js');
 
-const SOURCE_FILE = path.join(__dirname, '..', 'public', 'lk-water.geojson');
+const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const OUT_FILE = path.join(__dirname, '..', 'public', 'data', 'processed', 'walk-graph.json');
 
 // Stadelhofen-to-HB area: the STOPS coordinates from
@@ -64,7 +65,7 @@ function inBbox(lat, lng) {
 }
 
 // ─── Load pipes ──────────────────────────────────────────────────────────────
-const gj = JSON.parse(fs.readFileSync(SOURCE_FILE, 'utf8'));
+const gj = { features: lkStore.readLayer(PUBLIC_DIR, 'lk-water') };
 const pipes = gj.features.filter((f) => f.properties.geomType === 'pipe');
 console.log(`Loaded ${gj.features.length} water features, ${pipes.length} pipes (fittings excluded)`);
 
@@ -278,7 +279,7 @@ for (const stop of STOPS) {
 // ─── Write output ─────────────────────────────────────────────────────────────
 const output = {
   generatedAt: new Date().toISOString(),
-  sourceFile: 'public/lk-water.geojson',
+  sourceFile: 'public/lk/water/ (per-Kreis parts)',
   bbox: BBOX,
   snapMeters: SNAP_M,
   minSpurLengthM: MIN_SPUR_M,

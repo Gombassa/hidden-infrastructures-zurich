@@ -1,6 +1,8 @@
 // proximity-engine.js — Computes audio trigger parameters from tram ↔ infrastructure proximity.
 // Pure logic module: no DOM dependencies. Requires fetch for GeoJSON loading.
 
+import { loadLayer } from './lk-data.js';
+
 // ── RADII (metres) ───────────────────────────────────────────────────────────
 // 2026-10-10: every listener-to-feature gate capped at 20 m (was: feeder-listener 50, water pipe 50,
 // water fitting 25, sewage 80, elec node/cable 40, telecom node 25 / cable 30, fernwärme 30).
@@ -388,35 +390,34 @@ const ProximityEngine = {
    * Load and parse all GeoJSON layers.
    * Accepts an optional config object; all keys have working defaults.
    *
+   * The six infrastructure layers are served as per-Kreis parts (see
+   * src/lk-data.js); every part is loaded, and each layer arrives merged into
+   * one FeatureCollection in its canonical order — identical to the old single
+   * /lk-*.geojson files, so the parsing below and everything downstream of it
+   * is unchanged by the split.
+   *
    * @param {object} [opts]
    * @param {string} [opts.substationsUrl]
-   * @param {string} [opts.tramLkUrl]      — replaces route-tram-feeders + route-tram-powerlines
-   * @param {string} [opts.waterUrl]
-   * @param {string} [opts.sewageUrl]
-   * @param {string} [opts.electricityUrl]
-   * @param {string} [opts.telecomUrl]
-   * @param {string} [opts.fernwaermeUrl]
+   * @param {string} [opts.manifestUrl]   — per-Kreis parts index (src/lk-data.js)
    */
   async init({
     substationsUrl = '/data/processed/substations.geojson',
-    tramLkUrl      = '/lk-tram-lk.geojson',
-    waterUrl       = '/lk-water.geojson',
-    sewageUrl      = '/lk-sewage.geojson',
-    electricityUrl = '/lk-electricity.geojson',
-    telecomUrl     = '/lk-telecom.geojson',
-    fernwaermeUrl  = '/lk-fernwaerme.geojson',
+    manifestUrl    = '/lk/manifest.json',
   } = {}) {
     (window.appendLog || console.log)('[ProximityEngine] Loading GeoJSON…', 'll');
 
-    const urls  = [substationsUrl, tramLkUrl, waterUrl, sewageUrl, electricityUrl, telecomUrl, fernwaermeUrl];
-    const names = ['substations.geojson', 'lk-tram-lk', 'lk-water', 'lk-sewage', 'lk-electricity', 'lk-telecom', 'lk-fernwaerme'];
-    const responses = await Promise.all(urls.map((u) => fetch(u)));
-    for (const [i, res] of responses.entries()) {
-      if (!res.ok) throw new Error(`[ProximityEngine] Failed to load ${urls[i]}: ${res.status}`);
-      (window.appendLog || console.log)(`  ✓ ${names[i]} — HTTP ${res.status}`, 'lok');
-    }
+    const loadSubstations = async () => {
+      const res = await fetch(substationsUrl);
+      if (!res.ok) throw new Error(`[ProximityEngine] Failed to load ${substationsUrl}: ${res.status}`);
+      return res.json();
+    };
+    const layerKeys = ['tram', 'water', 'sewage', 'electricity', 'telecom', 'fernwaerme'];
+    const names     = ['substations.geojson', 'lk/tram', 'lk/water', 'lk/sewage', 'lk/electricity', 'lk/telecom', 'lk/fernwaerme'];
+    const loads = [loadSubstations(), ...layerKeys.map((k) => loadLayer(k, { manifestUrl }))];
+    // Log each as it lands, as before; Promise.all still rejects on the first failure.
+    loads.forEach((p, i) => p.then(() => (window.appendLog || console.log)(`  ✓ ${names[i]}`, 'lok'), () => {}));
     const [subJson, tramLkJson, waterJson, sewageJson, elecJson, telecomJson, fernJson] =
-      await Promise.all(responses.map((r) => r.json()));
+      await Promise.all(loads);
 
     substations = parseSubstations(subJson);
     (window.appendLog || console.log)(

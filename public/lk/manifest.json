@@ -9,7 +9,7 @@
   "layers": {
     "sewage": {
       "source": "lk-sewage",
-      "features": 36795,
+      "features": 36913,
       "parts": [
         {
           "kreis": 1,
@@ -40,15 +40,15 @@
         {
           "kreis": 3,
           "file": "sewage/kreis-3.geojson",
-          "features": 6118,
-          "bytes": 2204459,
+          "features": 6194,
+          "bytes": 2230654,
           "bbox": [
             8.493965,
             47.353417,
             8.527894,
             47.378582
           ],
-          "hash": "785caa6aaf5c"
+          "hash": "f26c0aafda37"
         },
         {
           "kreis": 4,
@@ -92,15 +92,15 @@
         {
           "kreis": 7,
           "file": "sewage/kreis-7.geojson",
-          "features": 2379,
-          "bytes": 880813,
+          "features": 2410,
+          "bytes": 892158,
           "bbox": [
             8.548729,
             47.353262,
             8.597727,
             47.38997
           ],
-          "hash": "ed28fc2687a0"
+          "hash": "273871e14210"
         },
         {
           "kreis": 8,
@@ -118,15 +118,15 @@
         {
           "kreis": 9,
           "file": "sewage/kreis-9.geojson",
-          "features": 1291,
-          "bytes": 473901,
+          "features": 1302,
+          "bytes": 477981,
           "bbox": [
             8.466897,
             47.366176,
             8.500179,
             47.394351
           ],
-          "hash": "426d058ae321"
+          "hash": "97230a69f0b2"
         },
         {
           "kreis": 10,
@@ -184,7 +184,7 @@
     },
     "electricity": {
       "source": "lk-electricity",
-      "features": 71487,
+      "features": 71688,
       "parts": [
         {
           "kreis": 1,
@@ -215,15 +215,15 @@
         {
           "kreis": 3,
           "file": "electricity/kreis-3.geojson",
-          "features": 12332,
-          "bytes": 4702358,
+          "features": 12396,
+          "bytes": 4725564,
           "bbox": [
             8.494488,
             47.353057,
             8.528068,
             47.378478
           ],
-          "hash": "4bfcf0f125fa"
+          "hash": "b0461bb6b05f"
         },
         {
           "kreis": 4,
@@ -267,15 +267,15 @@
         {
           "kreis": 7,
           "file": "electricity/kreis-7.geojson",
-          "features": 4033,
-          "bytes": 1513447,
+          "features": 4135,
+          "bytes": 1550836,
           "bbox": [
             8.54877,
             47.353513,
             8.597446,
             47.38853
           ],
-          "hash": "8257b0bfb6b7"
+          "hash": "1f5d117d2227"
         },
         {
           "kreis": 8,
@@ -293,15 +293,15 @@
         {
           "kreis": 9,
           "file": "electricity/kreis-9.geojson",
-          "features": 2432,
-          "bytes": 926599,
+          "features": 2467,
+          "bytes": 940324,
           "bbox": [
             8.466174,
             47.366443,
             8.499437,
             47.394321
           ],
-          "hash": "738ff6583f78"
+          "hash": "d6722212d9e0"
         },
         {
           "kreis": 10,
@@ -359,7 +359,7 @@
     },
     "water": {
       "source": "lk-water",
-      "features": 58741,
+      "features": 58974,
       "parts": [
         {
           "kreis": 1,
@@ -390,15 +390,15 @@
         {
           "kreis": 3,
           "file": "water/kreis-3.geojson",
-          "features": 10985,
-          "bytes": 3798147,
+          "features": 11048,
+          "bytes": 3819532,
           "bbox": [
             8.493843,
             47.353039,
             8.528004,
             47.378646
           ],
-          "hash": "2912bd04e2c3"
+          "hash": "3d6360200ad4"
         },
         {
           "kreis": 4,
@@ -442,15 +442,15 @@
         {
           "kreis": 7,
           "file": "water/kreis-7.geojson",
-          "features": 4079,
-          "bytes": 1433022,
+          "features": 4227,
+          "bytes": 1483501,
           "bbox": [
             8.548732,
             47.351932,
             8.59757,
             47.388953
           ],
-          "hash": "f6a3def2c8d2"
+          "hash": "81b542bfb884"
         },
         {
           "kreis": 8,
@@ -468,15 +468,15 @@
         {
           "kreis": 9,
           "file": "water/kreis-9.geojson",
-          "features": 2825,
-          "bytes": 998084,
+          "features": 2847,
+          "bytes": 1005657,
           "bbox": [
             8.466155,
             47.354559,
             8.507665,
             47.394306
           ],
-          "hash": "f9ce6432c0f2"
+          "hash": "cd51b30737d3"
         },
         {
           "kreis": 10,
@@ -534,7 +534,7 @@
     },
     "tram": {
       "source": "lk-tram-lk",
-      "features": 23203,
+      "features": 23223,
       "parts": [
         {
           "kreis": 1,
@@ -565,15 +565,15 @@
         {
           "kreis": 3,
           "file": "tram/kreis-3.geojson",
-          "features": 3222,
-          "bytes": 1083995,
+          "features": 3237,
+          "bytes": 1088572,
           "bbox": [
             8.49461,
             47.354748,
             8.524119,
             47.378273
           ],
-          "hash": "5a94324feb3f"
+          "hash": "c9a1cd5bfa2b"
         },
         {
           "kreis": 4,
@@ -643,15 +643,15 @@
         {
           "kreis": 9,
           "file": "tram/kreis-9.geojson",
-          "features": 395,
-          "bytes": 130405,
+          "features": 400,
+          "bytes": 131761,
           "bbox": [
             8.469768,
             47.367876,
             8.498873,
             47.394073
           ],
-          "hash": "ec548157d6f9"
+          "hash": "8dde21413c88"
         },
         {
           "kreis": 10,
@@ -709,7 +709,7 @@
     },
     "telecom": {
       "source": "lk-telecom",
-      "features": 89768,
+      "features": 90027,
       "parts": [
         {
           "kreis": 1,
@@ -740,15 +740,15 @@
         {
           "kreis": 3,
           "file": "telecom/kreis-3.geojson",
-          "features": 16036,
-          "bytes": 5793926,
+          "features": 16140,
+          "bytes": 5830211,
           "bbox": [
             8.494182,
             47.352906,
             8.527966,
             47.378666
           ],
-          "hash": "d82110fda056"
+          "hash": "cc262f9608bc"
         },
         {
           "kreis": 4,
@@ -792,15 +792,15 @@
         {
           "kreis": 7,
           "file": "telecom/kreis-7.geojson",
-          "features": 6752,
-          "bytes": 2397006,
+          "features": 6877,
+          "bytes": 2441302,
           "bbox": [
             8.546939,
             47.353444,
             8.59745,
             47.388413
           ],
-          "hash": "2a380790332b"
+          "hash": "6e0dffe53d67"
         },
         {
           "kreis": 8,
@@ -818,15 +818,15 @@
         {
           "kreis": 9,
           "file": "telecom/kreis-9.geojson",
-          "features": 3526,
-          "bytes": 1271356,
+          "features": 3556,
+          "bytes": 1281599,
           "bbox": [
             8.466123,
             47.366361,
             8.499951,
             47.394374
           ],
-          "hash": "86239462c730"
+          "hash": "7bee3824af9a"
         },
         {
           "kreis": 10,
